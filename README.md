@@ -8,7 +8,9 @@
 
 **Interfaz de operador · Comunicación serie · G-code · Marlin**
 
-**[Abrir la aplicación publicada](https://controlador.impresora-ars.workers.dev/) · [Instalar en Windows sin Wi-Fi](desktop/README.md)**
+**[Descargar instalador Windows x64](https://github.com/BaltazarPatane/Controlador-Impresora-PC/releases/download/v1.0.1/Controlador-Impresora-PC-Windows-x64.exe) · [Instalar en Windows sin Wi-Fi](desktop/README.md) · [Abrir la aplicación publicada](https://controlador.impresora-ars.workers.dev/)**
+
+El instalador se descarga desde **Releases**, sin iniciar sesión en GitHub, e incluye lo necesario para usar el controlador sin internet ni Wi-Fi.
 
 ![Next.js](https://img.shields.io/badge/Next.js-16-161616?style=flat-square&logo=nextdotjs&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?style=flat-square&logo=typescript&logoColor=white)
