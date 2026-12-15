@@ -1,0 +1,130 @@
+name: Publicar instalador verificado v1.0.1
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/publish-windows-installer.yml
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: publish-windows-installer-v1.0.1
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: v1.0.1
+      SOURCE_SHA: e45017f94cae6d152724074586444c1399592c3c
+      ARTIFACT_ID: '14233981684'
+      EXPECTED_SHA256: 62bc88caa4b8b6038306bdc4e34bd537a444b6287e48e1f0a948aec57f576707
+      EXPECTED_SIZE: '122146575'
+      INSTALLER_NAME: Controlador-Impresora-PC-Windows-x64.exe
+    steps:
+      - name: Comprobar el origen y descargar el instalador existente
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID" > artifact.json
+          python3 - <<'PY'
+          import json
+          import os
+
+          with open("artifact.json", encoding="utf-8") as source:
+              artifact = json.load(source)
+          expected = {
+              "id": int(os.environ["ARTIFACT_ID"]),
+              "name": os.environ["INSTALLER_NAME"],
+              "digest": "sha256:" + os.environ["EXPECTED_SHA256"],
+              "size_in_bytes": int(os.environ["EXPECTED_SIZE"]),
+              "expired": False,
+          }
+          for key, value in expected.items():
+              if artifact.get(key) != value:
+                  raise SystemExit(f"El artefacto no coincide: {key}")
+          run = artifact["workflow_run"]
+          if run["head_sha"] != os.environ["SOURCE_SHA"] or run["head_branch"] != "main":
+              raise SystemExit("El instalador no corresponde a la compilacion aprobada de main")
+          print("Origen del instalador verificado")
+          PY
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID/zip" > artifact-download.bin
+
+      - name: Validar los bytes del instalador antes de publicarlo
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib
+          import os
+          from pathlib import Path
+          import shutil
+          import zipfile
+
+          source = Path("artifact-download.bin")
+          installer = Path(os.environ["INSTALLER_NAME"])
+          with source.open("rb") as stream:
+              header = stream.read(2)
+          if header == b"MZ":
+              shutil.copyfile(source, installer)
+          elif zipfile.is_zipfile(source):
+              with zipfile.ZipFile(source) as archive:
+                  matches = [
+                      item for item in archive.infolist()
+                      if not item.is_dir() and Path(item.filename).name == installer.name
+                  ]
+                  if len(matches) != 1:
+                      raise SystemExit("No se encontro un unico instalador en el archivo")
+                  with archive.open(matches[0]) as incoming, installer.open("wb") as outgoing:
+                      shutil.copyfileobj(incoming, outgoing)
+          else:
+              raise SystemExit("La descarga no contiene un instalador ni un ZIP valido")
+
+          if installer.stat().st_size != int(os.environ["EXPECTED_SIZE"]):
+              raise SystemExit("El tamano del instalador no coincide")
+          with installer.open("rb") as stream:
+              digest = hashlib.file_digest(stream, "sha256").hexdigest()
+          if digest != os.environ["EXPECTED_SHA256"]:
+              raise SystemExit("El SHA-256 del instalador no coincide")
+          Path(installer.name + ".sha256").write_text(
+              f"{digest}  {installer.name}\n", encoding="ascii"
+          )
+          print(f"SHA-256 verificado: {digest}")
+          PY
+
+      - name: Preparar las instrucciones de descarga e instalacion
+        shell: bash
+        run: |
+          cat > release-notes.md <<'NOTES'
+          Instalador completo del Controlador Impresora PC 1.0.1 para Windows de 64 bits.
+
+          Descarga publica: no hace falta iniciar sesion en GitHub. En Assets, descargar Controlador-Impresora-PC-Windows-x64.exe y ejecutarlo.
+
+          La aplicacion incluye sus recursos y funciona sin internet ni Wi-Fi. No requiere instalar Python, Node.js ni Arduino IDE.
+
+          Conectar la Arduino Mega por USB, cerrar otros programas que usen el puerto y pulsar Conectar USB. Si Windows no reconoce la placa, instalar el driver USB correspondiente a su interfaz.
+
+          Es el mismo instalador de la compilacion de main del 16 de noviembre de 2026, con su SHA-256 comprobado antes de esta publicacion. El archivo .sha256 permite verificar la descarga.
+          NOTES
+
+      - name: Subir los archivos a un borrador y publicar la descarga
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "$RELEASE_TAG" \
+            "$INSTALLER_NAME" "$INSTALLER_NAME.sha256" \
+            --repo "$GH_REPO" \
+            --target "$SOURCE_SHA" \
+            --title "Controlador Impresora PC 1.0.1 para Windows" \
+            --notes-file release-notes.md \
+            --draft
+          gh release edit "$RELEASE_TAG" --repo "$GH_REPO" --draft=false --latest
+          gh release view "$RELEASE_TAG" --repo "$GH_REPO" \
+            --json url,isDraft,assets
